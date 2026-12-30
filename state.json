@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "status": "CONTINUE",
+  "current_step_id": "seed",
+  "current_step_title": "Initial v2 workspace seed",
+  "release_tag": "v0.0.0-seed",
+  "release_title": "v0.0.0-seed: Workspace and v2_handoff import",
+  "is_prerelease": true,
+  "needs_human_checkpoint": false,
+  "human_checkpoint_id": "",
+  "human_checkpoint_notes": "",
+  "next_step_id": "phase0_arch",
+  "next_step_title": "Phase 0: Architecture, decisions, and gated build plan",
+  "next_prompt_file": "prompts/phase0_architecture.md",
+  "summary_file": "docs/PROGRESS.md"
+}
