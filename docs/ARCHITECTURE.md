@@ -443,3 +443,51 @@ static-face subdivision; 0.0 coverage sentinel; memcmp determinism;
 global-revision invalidation; per-frame payload deep copies under
 lock; single build worker coupled to frame rate; startup whole-zoom
 mosaic; unsourced generated boards; stale stack-summary docs.
+
+## 7. Phase 0.5 Addendum (Vulkan, Wishlist Seams, Pole/Scan Fixes)
+
+### Q2 (Updated) - Graphics API & Windowing
+DECISION: Raw Win32 window + Vulkan 1.3 (dynamic loader via Volk or
+direct GetProcAddress, headless-capable device creation for tests,
+validation layers enabled in Debug). Reversed-Z 32-bit depth remains
+the ONE depth strategy. Keep a thin RenderDevice seam between
+world_build and shell so ray tracing (VK_KHR_ray_query / RT pipelines),
+compute shaders, and graphics-settings tiers slot in later without
+touching core modules.
+
+### Q6 (Updated) - Two-Lane Data Change Currency
+DECISION: Keep ONE dirty-rect consumer in stream_plan, fed by two lanes:
+- Lane A (Structural/DEM): live DEM merges, raw-set updates, and voxel
+  dig/place edits emit scoped rects into the 4096-entry stale-box
+  history (edit_invalidations counter for edits).
+- Lane B (Dynamic Sim): fluids, power/electricity graphs, and machines
+  tick in sparse active-cell sets inside sim; Lane B emits a Lane A
+  dirty rect only when a visible voxel/state changes.
+
+### Reserved Future Seams (design-only in Tier A/B, do not implement early)
+1. Ephemeris / astronomical time service (core_geo/ephemeris.hpp):
+   Pure double math from UTC epoch + (lon_deg, lat_deg) -> solar
+   declination, solar elevation/azimuth, timezone solar time, seasonal
+   phase, and planetary positions. Zero runtime cost when unused.
+2. Unified actor / input-command interface (sim):
+   Local player, bots, NPCs, and future remote multiplayer clients all
+   drive the exact same fixed-tick sim via an ActorInputCommand struct
+   (never trust raw positions across the network).
+3. Canonical editable cell ID (world_rules):
+   Tier-0 cell address + absolute-MSL gz (struct EditableCellId),
+   shared by future dig/build, crafting blocks, fluids, and wiring.
+4. Pre-generation CLI seam (tools):
+   Headless spiral/bbox runner invoking world_build + data_layer only.
+
+### Clarified Boundaries & Test Rules
+- Latitude limits (distinct, never conflated):
+  * 89.9 deg: core_geo ENU / camera / walk soft pole wall (prevents
+    camera barrel-roll singularity).
+  * 85.05112878 deg: Web Mercator Terrarium DEM clamp.
+  * 84.9 deg: voxel lattice / atlas coverage bound.
+- tools/repo_ascii_scan must support --include-untracked (default ON
+  when invoked by the runner) so newly created gate files are scanned
+  before git commit.
+- Gate 08 handle test renamed from gl_handles.pairing to
+  vk_handles.pairing (headless Vulkan validation / mock device
+  create-destroy pairing, zero desktop window required).

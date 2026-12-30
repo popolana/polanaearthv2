@@ -22,12 +22,13 @@ Scope: Root CMake scaffold (C++20, -A x64, /W4 /permissive- /WX, ctest)
 plus the pure core_geo module and its unit tests; zero GPU, windowing,
 or network code.
 Files: CMakeLists.txt; src/core_geo/{version,earth,geodetic,ecef,enu,
-cube_sphere,math,conventions}.{hpp,cpp}; tests/test_core_geo.cpp;
-tools/repo_ascii_scan/; .gitignore refresh if needed.
+cube_sphere,math,conventions,ephemeris}.{hpp,cpp};
+tests/test_core_geo.cpp; tools/repo_ascii_scan/; .gitignore refresh
+if needed.
 Acceptance ctest: core_geo.math, core_geo.geodetic (round-trip bounds
 at global scale, INV-01), core_geo.enu, core_geo.conventions
-(INV-21 round-trip), repo_ascii (INV-24 byte scan). Zero warnings;
-exit 0 in Debug and Release.
+(INV-21 round-trip), repo_ascii (INV-24 byte scan, supporting
+--include-untracked). Zero warnings; exit 0 in Debug and Release.
 HC pause: none (HC-00 precedes this gate).
 
 ### Gate 02 - data_layer codecs (tag: v0.2.0-gate02)
@@ -118,13 +119,14 @@ HC pause: none (no pixels yet).
 ## Tier B - full feature parity (Gates 07..13)
 
 ### Gate 07 - minimal shell + globe LOD + reversed-Z (tag: v0.7.0-gate07)
-Scope: Win32 window + WGL context, dynamic GL loader, quadtree globe
-macro LOD meshing, reversed-Z 32-bit pipeline with AGL near-plane
-hysteresis, curvature-correct shader placement, and clean shutdown
-from every quit path.
-Files: src/shell/{win32_window,gl_context,gl_loader,globe_lod,pipeline,
-main}.; tests/test_shell_math.cpp (headless-safe pipeline math),
-test_process_exit.cpp.
+Scope: Win32 window + Vulkan 1.3 context (dynamic loader / Volk or
+GetProcAddress, headless-capable device creation for tests, validation
+layers in Debug), quadtree globe macro LOD meshing, reversed-Z 32-bit
+pipeline with AGL near-plane hysteresis, curvature-correct shader
+placement, and clean shutdown from every quit path.
+Files: src/shell/{win32_window,vk_context,vk_loader,globe_lod,
+pipeline,main}.{hpp,cpp}; tests/test_shell_math.cpp (headless-safe
+pipeline math), test_process_exit.cpp.
 Acceptance ctest: shell_math.reversedz (near-plane hysteresis bands,
 64 m buckets, 0.1-1000 m clamp), shell_math.curvature (1/(2R) term),
 process_exit.allpaths (INV-16 exit 0 from Esc/window-close/error, both
@@ -136,17 +138,19 @@ dialogs, exit code 0).
 Scope: Upload/draw chunk meshes from the stream plan with frustum
 cull, drawn-until-refill, curvature shader on chunks, tier-tint +
 chunk-border debug draws, and the BMP capture path in polana_capture.
-The chunk renderer runs under the shell-wide GL create/delete pairing
-counter introduced here (the counter covers all shell GL objects,
-Gate 07 included).
-Files: src/shell/{chunk_renderer,frustum_cull,debug_draws}.;
+The chunk renderer runs under the shell-wide Vulkan create/destroy
+pairing counter introduced here (the counter covers all shell Vulkan
+objects, Gate 07 included).
+Files: src/shell/{chunk_renderer,frustum_cull,debug_draws}.{hpp,cpp};
 tools/polana_capture/; tests/test_shell_render_math.cpp;
-tests/test_gl_handles.cpp.
+tests/test_vk_handles.cpp.
 Acceptance ctest: render_math.cull (frustum bounds), render_math.tint
 (tier palette mapping), capture.bmp (deterministic capture file),
-gl_handles.pairing (create/delete counters balanced at exit, EBO bound
-only after its VAO, all shell GL objects covered including Gate 07
-pipeline/globe objects via the global counter, exit 0 both configs).
+vk_handles.pairing (create/destroy counters balanced at exit via
+headless Vulkan validation or mock device, buffer-to-allocation
+binding invariants checked, all shell Vulkan objects covered including
+Gate 07 pipeline/globe objects via the global counter, exit 0 both
+configs).
 HC pause: none (band/seam visuals are human-checked at Gate 09's
 HC-02/HC-03 flight session, which exercises this renderer).
 

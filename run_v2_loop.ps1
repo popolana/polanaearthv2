@@ -13,7 +13,8 @@ param(
     [switch]$ForceResearch,
     [switch]$SkipAudit,
     [switch]$SingleStep,
-    [switch]$AutoApproveCheckpoints
+    [switch]$AutoApproveCheckpoints,
+    [switch]$QuietStream
 )
 
 Set-StrictMode -Version Latest
@@ -99,6 +100,132 @@ function Invoke-Native {
     return [PSCustomObject]@{
         ExitCode = $code
         Text     = $text
+    }
+}
+
+function Invoke-QwenStream {
+    param(
+        [string]$StageLabel,
+        [string[]]$ArgList,
+        [string]$LogPath
+    )
+    $logLines = New-Object System.Collections.Generic.List[string]
+    $inThinking = $false
+    $inText = $false
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & qwen @ArgList 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            $logLines.Add($line)
+            if ($QuietStream) { return }
+            $trimmed = $line.Trim()
+            if ($trimmed.Length -eq 0) { return }
+            if (-not $trimmed.StartsWith("{")) {
+                if ($inThinking -or $inText) {
+                    Write-Host ""
+                    $inThinking = $false
+                    $inText = $false
+                }
+                Write-Host "[$StageLabel] $trimmed"
+                return
+            }
+            $ev = $null
+            try {
+                $ev = $trimmed | ConvertFrom-Json
+            } catch {
+                return
+            }
+            $evType = if (Has-Prop $ev "type") { $ev.type.ToString() } else { "" }
+
+            # Partial streaming deltas (OpenAI/Anthropic-style stream-json)
+            if ($evType -eq "content_block_delta" -and (Has-Prop $ev "delta")) {
+                $d = $ev.delta
+                $dt = if (Has-Prop $d "type") { $d.type.ToString() } else { "" }
+                if ($dt -eq "thinking_delta" -and (Has-Prop $d "thinking")) {
+                    if (-not $inThinking) {
+                        if ($inText) { Write-Host ""; $inText = $false }
+                        Write-Host -NoNewline "[$StageLabel][think] " -ForegroundColor DarkCyan
+                        $inThinking = $true
+                    }
+                    Write-Host -NoNewline $d.thinking -ForegroundColor DarkCyan
+                } elseif ($dt -eq "text_delta" -and (Has-Prop $d "text")) {
+                    if (-not $inText) {
+                        if ($inThinking) { Write-Host ""; $inThinking = $false }
+                        Write-Host -NoNewline "[$StageLabel] "
+                        $inText = $true
+                    }
+                    Write-Host -NoNewline $d.text
+                }
+                return
+            }
+
+            if ($evType -eq "content_block_start" -and (Has-Prop $ev "content_block")) {
+                $cb = $ev.content_block
+                $ct = if (Has-Prop $cb "type") { $cb.type.ToString() } else { "" }
+                if ($ct -eq "tool_use") {
+                    if ($inThinking -or $inText) {
+                        Write-Host ""
+                        $inThinking = $false
+                        $inText = $false
+                    }
+                    $tname = if (Has-Prop $cb "name") { $cb.name.ToString() } else { "tool" }
+                    Write-Host "[$StageLabel][tool] $tname" -ForegroundColor DarkYellow
+                }
+                return
+            }
+
+            if ($evType -eq "content_block_stop" -or $evType -eq "message_stop") {
+                if ($inThinking -or $inText) {
+                    Write-Host ""
+                    $inThinking = $false
+                    $inText = $false
+                }
+                return
+            }
+
+            # Fallback for non-delta assistant/reasoning events
+            if ($evType -eq "assistant" -and (Has-Prop $ev "message") -and (Has-Prop $ev.message "content")) {
+                if ($inThinking -or $inText) {
+                    Write-Host ""
+                    $inThinking = $false
+                    $inText = $false
+                }
+                foreach ($part in @($ev.message.content)) {
+                    $pt = if (Has-Prop $part "type") { $part.type.ToString() } else { "" }
+                    if ($pt -eq "thinking" -and (Has-Prop $part "thinking")) {
+                        Write-Host "[$StageLabel][think] $($part.thinking)" -ForegroundColor DarkCyan
+                    } elseif ($pt -eq "tool_use" -and (Has-Prop $part "name")) {
+                        Write-Host "[$StageLabel][tool] $($part.name)" -ForegroundColor DarkYellow
+                    }
+                }
+                return
+            }
+
+            if ($evType -eq "result") {
+                if ($inThinking -or $inText) {
+                    Write-Host ""
+                    $inThinking = $false
+                    $inText = $false
+                }
+                $sub = if (Has-Prop $ev "subtype") { $ev.subtype.ToString() } else { "done" }
+                Write-Host "[$StageLabel][done] $sub" -ForegroundColor Green
+            }
+        }
+        $code = $LASTEXITCODE
+    } finally {
+        if ($inThinking -or $inText) {
+            Write-Host ""
+        }
+        $ErrorActionPreference = $prevEap
+    }
+
+    $fullText = ($logLines -join "`n")
+    Write-Utf8NoBomFile -Path $LogPath -Text ($fullText + "`n")
+    return [PSCustomObject]@{
+        ExitCode = $code
+        Text     = $fullText
     }
 }
 
@@ -289,21 +416,21 @@ function Invoke-ResearchStage {
 
     $beforeFp = Get-TreeFingerprint
     $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
-    $logPath = Join-Path $LogDir "${StepId}_a${Attempt}_${stamp}_research.json"
+    $logPath = Join-Path $LogDir "${StepId}_a${Attempt}_${stamp}_research.jsonl"
     $qwenArgs = @(
         "-p", "Read .loop/current_research_prompt.md and write .loop/research_notes.md only.",
         "--approval-mode", $ApprovalMode,
         "--max-session-turns", "20",
         "--max-wall-time", "10m",
         "--max-tool-calls", "60",
-        "--output-format", "json"
+        "--output-format", "stream-json",
+        "--include-partial-messages"
     )
     if ($ExtraReadDirs.Count -gt 0) {
         $qwenArgs += @("--include-directories", ($ExtraReadDirs -join ","))
     }
     Write-Host "[research] Running read-only research for $StepId..."
-    $res = Invoke-Native -Exe "qwen" -ArgList $qwenArgs -AllowFailure
-    Write-Utf8NoBomFile -Path $logPath -Text $res.Text
+    $res = Invoke-QwenStream -StageLabel "research" -ArgList $qwenArgs -LogPath $logPath
     $afterFp = Get-TreeFingerprint
     if ($afterFp -ne $beforeFp) {
         throw "Research stage violated read-only contract by modifying repository files outside .loop/. Inspect git status."
@@ -421,7 +548,7 @@ function Invoke-AuditStage {
         "   - Scope creep, dead flags, dual paths, or missing negative/edge tests.",
         "   - Tests that check the wrong thing (stubs, zero-data goldens, hardcoded lies).",
         "   - Contradictions in docs/ARCHITECTURE.md, docs/PLAN.md, docs/PROGRESS.md,",
-        "     and state.json (for doc-only gates, check Q1-Q9 and C1-C6 resolution).",
+        "     and state.json (including Q1-Q9, C1-C6, and Vulkan/Phase 0.5 seams).",
         "4. Write ONLY .loop/audit_verdict.json using pure ASCII JSON with this schema:",
         "   {",
         "     `"verdict`": `"PASS`" or `"FAIL`",",
@@ -445,18 +572,18 @@ function Invoke-AuditStage {
 
     $beforeFp = Get-TreeFingerprint
     $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
-    $logPath = Join-Path $LogDir "${StepId}_a${Attempt}_${stamp}_audit_qwen.json"
+    $logPath = Join-Path $LogDir "${StepId}_a${Attempt}_${stamp}_audit.jsonl"
     $qwenArgs = @(
         "-p", "Read .loop/current_audit_prompt.md and write .loop/audit_verdict.json only.",
         "--approval-mode", $ApprovalMode,
         "--max-session-turns", "25",
         "--max-wall-time", "12m",
         "--max-tool-calls", "60",
-        "--output-format", "json"
+        "--output-format", "stream-json",
+        "--include-partial-messages"
     )
     Write-Host "[audit] Running independent read-only audit for $StepId..."
-    $res = Invoke-Native -Exe "qwen" -ArgList $qwenArgs -AllowFailure
-    Write-Utf8NoBomFile -Path $logPath -Text $res.Text
+    $res = Invoke-QwenStream -StageLabel "audit" -ArgList $qwenArgs -LogPath $logPath
 
     $afterFp = Get-TreeFingerprint
     if ($afterFp -ne $beforeFp) {
@@ -969,7 +1096,7 @@ for ($stepNum = 1; $stepNum -le $MaxSteps; $stepNum++) {
 
         $preState = Read-StateJson
         $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
-        $qwenLog = Join-Path $LogDir "${targetStepId}_a${attempt}_${stamp}_writer.json"
+        $qwenLog = Join-Path $LogDir "${targetStepId}_a${attempt}_${stamp}_writer.jsonl"
 
         $qwenArgs = @(
             "-p", "Read .loop/current_prompt.md and execute it completely. Obey every rule in the Runner Contract footer.",
@@ -977,15 +1104,15 @@ for ($stepNum = 1; $stepNum -le $MaxSteps; $stepNum++) {
             "--max-session-turns", $MaxSessionTurns.ToString(),
             "--max-wall-time", $MaxWallTime,
             "--max-tool-calls", $MaxToolCalls.ToString(),
-            "--output-format", "json"
+            "--output-format", "stream-json",
+            "--include-partial-messages"
         )
         if ($ExtraReadDirs.Count -gt 0) {
             $qwenArgs += @("--include-directories", ($ExtraReadDirs -join ","))
         }
 
         Write-Host "[writer] Executing $targetStepId..."
-        $qRes = Invoke-Native -Exe "qwen" -ArgList $qwenArgs -AllowFailure
-        Write-Utf8NoBomFile -Path $qwenLog -Text $qRes.Text
+        $qRes = Invoke-QwenStream -StageLabel "writer" -ArgList $qwenArgs -LogPath $qwenLog
 
         if ($qRes.ExitCode -ne 0) {
             $reason = "qwen exited with code $($qRes.ExitCode)"
