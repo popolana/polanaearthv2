@@ -397,7 +397,7 @@ acceptance list must match its PLAN.md gate entry exactly.
 | INV-14 flag-OFF parity, bench-stable stdout | world_build + tools | test_bench_parity: default-OFF parity + bench stdout hash |
 | INV-15 zero network in loops | data_layer (fetch worker) | test_dem_fetch: fake-fetcher injection + bench-inert log assertions |
 | INV-16 every quit path joins pools | shell + tools | test_process_exit: subprocess exit code 0 from every quit path, both configs |
-| INV-17 GL lifecycle on owner thread | shell | test_gl_handles: create/delete pairing counters + EBO-after-VAO asserts, registered as gl_handles.pairing in PLAN.md Gate 08 |
+| INV-17 GL lifecycle on owner thread | shell | test_vk_handles: create/delete pairing counters + EBO-after-VAO asserts, registered as vk_handles.pairing in PLAN.md Gate 08 |
 | INV-18 traced telemetry | shell + tools | test_telemetry: field-source assertions + idle-decay checks; polana_datacount disk scans |
 | INV-19 pure world fields | world_rules | test_world_fields: pole/antimeridian isotropy + 1-vs-16 identity |
 | INV-20 fly clamp never touches walk | sim | test_walk_physics: clamp-vs-walk isolation + degrade-never-fabricate tests |
