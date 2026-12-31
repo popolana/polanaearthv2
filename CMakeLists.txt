@@ -56,6 +56,28 @@ add_library(data_layer STATIC
 target_link_libraries(data_layer PUBLIC core_geo)
 
 # ---------------------------------------------------------------------------
+# world_rules: the pure world rules module (Gate 04). World-fixed
+# phase-locked lattice, player-anchored tier bands, absolute-MSL gz
+# quantization, one-reference-cos phase, column surface rules, decor
+# scatter primitives, and the pure cave/world-field predicate. PURE:
+# no I/O, no GPU, no windowing, no network, no threads, no
+# third-party dependency. Links data_layer ONLY for the public
+# immutable snapshot currency (data_layer/dem_stack.hpp: DemColumn /
+# DemSnapshotHandle - the DEM currency world_rules consumes; NEVER
+# data_layer internals) and core_geo for the single-source Earth
+# constants (C1) and the INV-23 helpers.
+# ---------------------------------------------------------------------------
+add_library(world_rules STATIC
+  src/world_rules/lattice.cpp
+  src/world_rules/tiers.cpp
+  src/world_rules/column.cpp
+  src/world_rules/decor.cpp
+  src/world_rules/caves.cpp
+  src/world_rules/constants.cpp
+)
+target_link_libraries(world_rules PUBLIC data_layer core_geo)
+
+# ---------------------------------------------------------------------------
 # Tests and tools (Gate 01 ctest names are pinned in docs/PLAN.md:
 # core_geo.math, core_geo.geodetic, core_geo.enu, core_geo.conventions,
 # repo_ascii). Do not rename; PLAN.md is the authority on test names.
@@ -127,4 +149,29 @@ if(BUILD_TESTING)
   add_executable(test_dem_snapshots tests/test_dem_snapshots.cpp)
   target_link_libraries(test_dem_snapshots PRIVATE data_layer)
   add_test(NAME dem_snapshots.immutable COMMAND test_dem_snapshots dem_snapshots.immutable --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  # -----------------------------------------------------------------------
+  # Gate 04: world_rules. ctest names are pinned in docs/PLAN.md Gate 04;
+  # do not invent other names. Suites are fully synthetic (no real assets
+  # are read; data/ is read-only for this gate). No std::thread in any
+  # Gate 04 binary (world_rules is pure).
+  # -----------------------------------------------------------------------
+  add_executable(test_world_rules tests/test_world_rules.cpp)
+  target_link_libraries(test_world_rules PRIVATE world_rules)
+  add_test(NAME lattice.quantize COMMAND test_world_rules lattice.quantize --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME lattice.phase COMMAND test_world_rules lattice.phase --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME lattice.tier_rule COMMAND test_world_rules lattice.tier_rule --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME lattice.expr_identity COMMAND test_world_rules lattice.expr_identity --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  add_executable(test_lattice_seams tests/test_lattice_seams.cpp)
+  target_link_libraries(test_lattice_seams PRIVATE world_rules)
+  add_test(NAME seams.adjacent COMMAND test_lattice_seams seams.adjacent --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  add_executable(test_world_fields tests/test_world_fields.cpp)
+  target_link_libraries(test_world_fields PRIVATE world_rules)
+  add_test(NAME world_fields.purity COMMAND test_world_fields world_fields.purity --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  add_executable(test_constants tests/test_constants.cpp)
+  target_link_libraries(test_constants PRIVATE world_rules)
+  add_test(NAME constants.crosscheck COMMAND test_constants constants.crosscheck --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
 endif()

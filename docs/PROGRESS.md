@@ -423,3 +423,300 @@
   failures; every test binary exits 0. data/ untouched (read-only
   gate); no v1 repo file modified; v2_handoff/ and .loop/ untouched;
   no git commands run; no image files created.
+- gate04_world_rules (2026-12-31, tag v0.4.0-gate04): Built the pure
+  world_rules module. Deliverables: src/world_rules/{lattice,tiers,
+  column,decor,caves,constants}.{hpp,cpp} (namespace polanaearth::
+  world); CMakeLists extended with the world_rules static library and
+  the four test binaries under the seven ctest names pinned in PLAN.md
+  (lattice.quantize, lattice.phase, lattice.tier_rule,
+  lattice.expr_identity, seams.adjacent, world_fields.purity,
+  constants.crosscheck); the seventeen Gate 01/02/03 names unchanged
+  and green. lattice: the world-fixed phase-locked cell addressing
+  (Q1: absolute lon/lat cells, power-of-two counts 2^18 lon / 2^17
+  lat rows, dlon = dlat = 360/262144 = 0.001373291015625 deg exact
+  in binary64; phase origin lon = 0 eastward, index space cyclic at
+  the 0/360 meridian, antimeridian at index 2^17 a plain +1 step);
+  the ONE expression tree (INV-02: cell address, cell center, gz -
+  builders and queries share the primitives verbatim); absolute-MSL
+  gz quantization (INV-04: floor semantics over the Terrarium decode
+  domain [-32768, +32768), never trunc, negative MSL symmetric); the
+  C2 one-reference-cos width expressions (physical width = dlon *
+  kMetersPerDegreeLat * cos(lat)/cos(45) via the core_geo single
+  source; angular width constant at every latitude - zero per-row
+  drift, INV-05); the three latitude limits distinct and never
+  conflated (89.9 core_geo kPoleSoftLimitDeg single source;
+  85.05112878 and 84.9 newly named in constants.hpp - they existed
+  only in doc prose before this gate). tiers: player-anchored band
+  assignment (Q1): PlayerAnchor is the walk/fly position, render-
+  camera anchoring banned (v1 lesson 5); the band-intersection rule
+  (cell center -> great-circle distance -> half-open band rings of
+  2048 m, clamped to 8 tiers, identity band->tier mapping);
+  phase-locked power-of-two tier subdivision (tier t width = dlon *
+  2^t); frame-boundary recomputation + INV-22 bounded staleness
+  documented as caller discipline. column: surface rules over the
+  public immutable DemColumn currency (heights + coverage bits handed
+  in by callers; caller-owned ColumnGridDesc extents; row 0 = north;
+  bin-ownership nearest sampling; wrap extents for antimeridian-
+  crossing grids); degrade-never-fabricate (INV-07: uncovered /
+  sentinel / outside-extent probes are counted loud holes surfaced
+  through the status, never clamped or zero-filled); the surface gz
+  is the ONE lattice expression. decor: world-stable splitmix64-chain
+  hash primitives + global-key scatter/jitter decisions (chunk-local
+  keys banned - Gate 71 class); no stamping/meshing (Gate 12 owns
+  those). caves: the pure world-field predicate - ECEF-only inputs
+  (INV-19: no lon/lat seam can enter; pole/antimeridian isotropy by
+  construction), permutation-table value noise (bijective 256-table
+  generated offline by a documented LCG Fisher-Yates rule, seed
+  20261231; no trig per sample; no allocation), absolute-MSL bedrock
+  floor below -1500 m, Q7 budget constants named with their source
+  (8/16 ms field, 14/20 ms total build, 8-voxel band skip, 2x2x2
+  resolution-reduction block - measured by polana_bench at Gate 13;
+  a miss reduces RESOLUTION, never the predicate shape), caves
+  default OFF (INV-14: flag OFF -> uniformly solid, carve pass
+  skipped). constants: derived constants single-sourced from the
+  core_geo mean radius (C1) - kLatticeCellDeg, kLatticeCellWidthRefM
+  (~152.7 m at the 45 deg reference), kJumpImpulseMPerS =
+  sqrt(2*g*h) - plus the INV-23 cross-check helpers (quoted-value +
+  rel-tol + abs-error pattern, reusing the core_geo meters-per-degree
+  helper rather than forking it). Pure module: no I/O, no GPU, no
+  windowing, no network, no threads, no third-party dependency; bool
+  + status/out-parameters everywhere; corrupt inputs rejected with
+  error codes, never thrown. Tests: test_world_rules (quantize +
+  phase + tier_rule + expr_identity), test_lattice_seams
+  (adjacent), test_world_fields (purity), test_constants
+  (crosscheck) - 6999 + 570 + 1853 + 66 = 9488 Gate 04 checks per
+  config, identical in Debug and Release, all exit 0. Proofs:
+  quantization bit-exact determinism + floor/trunc asymmetry at
+  ULP edges + context-free absolute gz across two columns at
+  different places; zero per-row longitude drift (lon index
+  bit-identical across latitudes over a 256x9 grid); boundary values
+  belong to cell k with ULP neighborhoods exact; antimeridian phase
+  continuity (lon 180 and -180 address the same cell; neighbor chain
+  +1 across index 2^17); adjacent-chunk edge height delta EXACTLY 0
+  at three seams (mid-latitude, antimeridian via a wrap extent,
+  0/360 wrap) with each side deriving the face from its own cell
+  indices through the phase-locked expression; C2 checkpoints
+  (equator ~1.41x wider physical cells vs 45 deg; pole fixed-width
+  lattice cells with physical width cos(84.9)/cos(45); antimeridian
+  continuity); tier rule re-derived independently (great-circle
+  distance -> half-open bands) with determinism + pole-wall
+  rejection; INV-02 dense boundary grids (22 lon x 7 lat boundary
+  values + ULP neighborhoods, bit-exact builder vs query-style
+  re-derivation of the cell, center, and gz expressions); world-field
+  purity (perm-table bijection, ECEF-only geodetic-vs-direct
+  bit-identity, 1-vs-16 batch/reversed/single-point identity,
+  antimeridian + pole-wall gradient-bounded isotropy with a named
+  test-local bound 0.01/m derived from the noise shape, INV-14
+  default-OFF uniform solidity, Q7 helper arithmetic); constants
+  cross-checked against the mean radius and core_geo sources (never
+  hardcoded duplicates), wrong quotes fail loudly, the three
+  latitude limits verified distinct and ordered. Deviations/notes:
+  (1) world_rules links data_layer as well as core_geo - solely for
+  the PUBLIC immutable snapshot currency (data_layer/dem_stack.hpp:
+  DemColumn/DemSnapshotHandle, the DEM currency the gate prompt says
+  world_rules consumes); it never touches data_layer internals (no
+  codec, ladder-resolver, fetch, or cache code). (2) Antimeridian-
+  crossing DEM extents are handed in as WRAP extents (lon_min >
+  lon_max); a non-wrap extent with |lon| > 180 is rejected loudly by
+  the column validation (lon values live in [-180, 180]). (3) The
+  seven ctest names are fixed by PLAN.md, so the decor primitives
+  carry no dedicated suite; minimal determinism/boundary checks are
+  folded into lattice.expr_identity (the full decor.scatter suite is
+  Gate 12's). (4) kJumpImpulseMPerS is an inline const initialized
+  at static-init time, not constexpr - std::sqrt is not constexpr on
+  the MSVC toolset (MSBuild 18.12). (5) Design constants introduced
+  by this gate (all named + commented in-source per rule 8): lattice
+  counts 2^18/2^17, voxel size 1.0 m, bedrock top -1500 m MSL, tier
+  band width 2048 m, tier count 8, cave noise scale 1/512 per meter,
+  cave air fraction 0.30, octave count 2, perm-table seed 20261231,
+  gravity 9.80665, jump height 1.2 m. (6) Cells whose center passes
+  the 89.9 soft wall are rejected loudly by the center expression
+  (they exist as addresses; the DEM atlas bound 84.9 is the coverage
+  limit). (7) The Gate 04 tests are fully synthetic; data/ is neither
+  read nor written; --repo-root is accepted for runner/pattern
+  consistency with the earlier gate binaries. Test results: cmake -S
+  . -B build -A x64; Debug and Release builds zero warnings (/WX)
+  zero errors; ctest Debug 24/24 and Release 24/24 (the seven Gate
+  04 names plus the seventeen Gate 01/02/03 names); no-arg runs per
+  config: test_world_rules 6999 checks, test_lattice_seams 570,
+  test_world_fields 1853, test_constants 66 (9488 Gate 04 checks per
+  config, identical counts in Debug and Release), all 0 failures;
+  every test binary exits 0; repo_ascii_scan clean (77 text files,
+  --include-untracked). data/ untouched (read-only gate); no v1 repo
+  file modified; v2_handoff/ and .loop/ untouched; no git commands
+  run; no image files created.
+- gate04_world_rules attempt 2 (2026-12-31, tag v0.4.0-gate04,
+  audit-fix pass): No module rebuild; the attempt-1 deliverables
+  stand as built. Independent audit returned 1 MAJOR + 3 MINOR
+  findings; all four fixed:
+  (1) MAJOR INV-07 (column.cpp): desc_sanity rejected a zero lon
+  extent (lon_min == lon_max) but not a zero lat extent
+  (lat_min_deg == lat_max_deg passed), and not the wrap extent
+  lon_min = 180 / lon_max = -180 whose lon_span computes to
+  360 - 360 = 0. Either case yielded dlat or dlon = 0.0, so
+  column_surface_at_lonlat computed (lat_max - lat)/0.0 or
+  (lon_probe - lon_min)/0.0 = NaN/Inf, then
+  static_cast<std::int64_t>(std::floor(NaN/Inf)) was undefined
+  behavior; on MSVC the result (INT64_MIN) was silently clamped to
+  index 0 and a 'valid' surface sample was returned from a
+  degenerate grid - violating strict rule 4 / INV-07 (corrupt
+  inputs rejected with an error code, never silently accepted or
+  fabricated). Fix: desc_sanity now rejects lat_min_deg >=
+  lat_max_deg (the strict lat-side counterpart of the lon check;
+  non-finite extents were already rejected above), and
+  column_validate rejects lon_span <= 0.0 with InvalidDesc after
+  computing it (the 180/-180 full-wrap class is the only span == 0
+  case; <= 0.0 is the boundary-discipline guard). With width and
+  height >= 1 (already checked) and the strict lat test, dlat and
+  dlon are then guaranteed > 0; the index clamps (fp edge
+  absorption at extent boundaries) are kept and can never mask a
+  degenerate grid. Negative tests added to the lattice.quantize
+  suite: zero lat extent desc -> column_desc_is_valid and
+  column_surface_at_lonlat (interior probe 0.5, 5.0) both
+  InvalidDesc with stats.probes == 0 and out_sample untouched
+  (!covered, height_m == 0.0); full-wrap 180/-180 desc (32x32,
+  probe at lon 180 - inside the degenerate extent, where the
+  unfixed code divided by dlon == 0) -> same; near-wrap regression
+  guard (179.9/-179.9, the seams-test class) still validates ok.
+  column_desc_is_valid had zero prior test coverage - now covered.
+  (2) MINOR INV-19 caves envelope (caves.cpp/caves.hpp):
+  validate_params_and_ecef accepted any finite positive
+  noise_scale_inv_m; a huge scale (1e300) made ecef.x * frequency
+  exceed int64 range -> UB floor casts at the octave frequencies.
+  Fix: new design constant kCaveNoiseCoordEnvelope =
+  4503599627370496.0 (2^52, the largest integer exactly
+  representable in binary64) with a boundary-discipline comment;
+  validate now rejects InvalidParams when
+  sqrt(radial_sq) * noise_scale_inv_m * 2^(noise_octaves - 1)
+  exceeds the envelope. Default params sit far inside it (~25k:
+  6.4e6 m * (1/512) * 2); predicate shape unchanged (INV-19).
+  Negative test added to world_fields.purity:
+  noise_scale_inv_m = 1e300 -> InvalidParams, out untouched.
+  (3) MINOR SCOPE doc tension (column.hpp): the header claimed
+  "hot-loop callers (Gate 05 builders) validate once via
+  column_desc_is_valid" while column_surface_at_lonlat re-runs
+  full per-call validation. Reworded (comment-only, no behavior
+  change): validation is per-call by contract; column_desc_is_valid
+  is a pure public validator; a pre-validated probe entry point can
+  be added in Gate 05 if the hot path needs it. The
+  ColumnError::InvalidDesc and column_desc_is_valid doc comments
+  were synced with the new rejection conditions.
+  (4) MINOR SCOPE runner script (run_v2_loop.ps1): the diff
+  (Invoke-QwenStream streams log lines via StreamWriter with
+  AutoFlush and returns Text = "" with the log read from disk) is
+  a runner-owner infrastructure change outside the Gate 04
+  deliverable list; attributed here, NOT reverted (the current
+  runner uses this script and the .loop/logs/*.jsonl files exist).
+  Test results: cmake -S . -B build -A x64; Debug and Release
+  builds zero warnings (/WX) zero errors; ctest Debug 24/24 and
+  Release 24/24 (the seven Gate 04 names plus the seventeen Gate
+  01/02/03 names); no-arg runs per config: test_world_rules 7014
+  checks, test_lattice_seams 570, test_world_fields 1855,
+  test_constants 66 (9505 Gate 04 checks per config, identical
+  counts in Debug and Release), all 0 failures; every test binary
+  exits 0; repo_ascii green (the repo_ascii ctest entry covers the
+  edited files; explicit byte scan of all six edited files: no
+  BOM, no bytes outside 0x09/0x0A/0x0D/0x20-0x7E). state.json and
+  docs/next_step.md already carried the correct Gate 04 / Gate 05
+  values from attempt 1 - unchanged. data/ untouched (read-only
+  gate); no v1 repo file modified; v2_handoff/ and .loop/
+  untouched; no git commit/push/tag commands run; no image files
+  created.
+- gate04_world_rules attempt 3 (2026-12-31, tag v0.4.0-gate04,
+  audit-fix pass): No module rebuild; the attempt-1/2 deliverables
+  stand as built. The attempt-3 independent audit returned 1
+  blocking MAJOR + 2 MINOR findings; the MAJOR is fixed and both
+  MINORs are dispositioned (the run_v2_loop.ps1 MINOR needs no
+  code):
+  (1) MAJOR INV-07 (column.cpp, column_validate): the attempt-2
+  guard rejected degenerate spans but trusted the division - the
+  comment claimed that with width/height >= 1 and strict
+  lat_min < lat_max, "dlat and dlon are then guaranteed > 0".
+  FALSE in binary64: a positive span with nonzero dims does NOT
+  imply span/dims > 0 under denormal rounding (e.g. lon_span =
+  numeric_limits<double>::denorm_min() = DBL_TRUE_MIN passes the
+  !(lon_span > 0.0) guard, but dlon = denorm_min / 2 = 2^-1075
+  lands exactly halfway between 0.0 and the smallest denormal;
+  round-half-to-even yields 0.0; same class for dlat with
+  height >= 2). column_surface_at_lonlat then computed
+  col_f/row_f = positive/0.0 = Inf (or 0/0 = NaN at the extent
+  edge); static_cast<std::int64_t>(std::floor(Inf/NaN)) is
+  undefined behavior - on MSVC/x64 the result (INT64_MIN) was
+  silently clamped to index 0, fabricating a 'valid' surface
+  sample with status.ok = true (strict rule 4 / INV-07
+  violation; constructible; the attempt-2 negatives covered only
+  the exact-zero classes). Fix: column_validate now rejects
+  loudly after computing dlat/dlon and before status.ok = true:
+  !(out_geometry.dlat > 0.0) || !(out_geometry.dlon > 0.0) ->
+  ColumnError::InvalidDesc (the !() form stays loud; NaN is
+  impossible there - both numerators > 0 and finite, both dims
+  >= 1). The false comment is corrected (span > 0 plus nonzero
+  dims do NOT imply positive bin widths under denormal rounding;
+  the explicit dlat/dlon guard is the actual boundary
+  discipline); the span guard and the index clamps (fp-edge
+  absorption) are kept. Soundness: with dlat/dlon > 0 the
+  probe-side numerators are bounded ((lon_probe - lon_min) <=
+  lon_span, dlon ~= lon_span/width, so col_f <= ~width + 1,
+  row_f <= ~height + 1) and the floor casts are well-defined.
+  Scope: dlat/dlon are the ONLY caller-supplied divisions in
+  world_rules (lattice/tiers divide by fixed constants; caves
+  carries the 2^52 envelope guard), so the audit class is
+  contained here. column.hpp comments synced (ColumnError::
+  InvalidDesc + column_desc_is_valid doc now mention the
+  denormal-rounded dlat/dlon rejection; comment-only, no
+  behavior change).
+  Negative tests added to tests/test_world_rules.cpp
+  lattice.quantize (no new ctest names; the attempt-2 negatives
+  kept green): denorm_min() == DBL_TRUE_MIN (a language-defined
+  value, not a new design constant). Lon case: 2x1 column +
+  desc lon extent [0, denorm_min] width 2 -> dlon rounds to 0.0
+  (dlat = 0.5 exact > 0); column_desc_is_valid -> InvalidDesc,
+  column_surface_at_lonlat (interior probe lon 0.0, lat 10.5 -
+  the only representable lons inside the extent are 0.0 and
+  denorm_min) -> InvalidDesc with stats.probes == 0 and
+  out_sample untouched (!covered, height_m == 0.0). Lat case:
+  1x2 column + desc lat extent [0, denorm_min] height 2 -> dlat
+  rounds to 0.0 (dlon = 1.0 exact > 0); same assertion set,
+  interior probe (lon 0.5, lat 0.0).
+  (2) MINOR INV-04 coverage gap (tests/test_lattice_seams.cpp):
+  seam 1 evaluated both "sides" through the SAME desc + column,
+  so delta == 0 reduced to sampling purity plus bit-identical
+  face-index derivation; the composed two-desc adjacent-grid
+  scenario was never exercised. Added as seam 1b to
+  suite_adjacent: face F = 7290 * kLatticeCellDeg (exact:
+  7290 * 45 * 2^-15, ~10.011291503906250); desc A = 32x32
+  [F - 0.25, F], desc B = 32x32 [F, F + 0.25] (0.25 dyadic:
+  dlon = 2^-7 exact; both extents include F, inclusive);
+  column A heights h(r,c) = 500 + r*7 + c (east-edge col 31 =
+  531 + r*7), column B heights h(r,c) = 531 + r*7 + c
+  (west-edge col 0 = 531 + r*7 = A's edge height), built with
+  data::make_dem_column (all covered). The shared-face lon = F
+  is probed at lat = 40.0 + (k + 0.5) * 0.01 (k = 0..31, the
+  seam-1 sweep) through EACH pair via probe_edge; A lands on
+  col 31 (col_f ~ 32 -> clamped, the edge absorbs; the +/-ulp
+  jitter of F - (F - 0.25) cannot change A's column), B on
+  col 0. check_edge_delta_zero asserts height_m equal, delta ==
+  0.0 EXACTLY, gz equal, both covered.
+  (3) MINOR SCOPE run_v2_loop.ps1 (carried forward, no action):
+  the Invoke-QwenStream rewrite (streaming log lines via
+  StreamWriter with AutoFlush; Text = "" with the log read from
+  disk) is a runner-owner infrastructure change verified
+  self-consistent and outside the Gate 04 deliverable list;
+  attributed here, NOT reverted, NOT touched.
+  Test results: cmake -S . -B build -A x64; Debug and Release
+  builds zero warnings (/WX) zero errors; ctest Debug 24/24 and
+  Release 24/24 (the seven Gate 04 names plus the seventeen Gate
+  01/02/03 names); all-suite runs per config: test_world_rules
+  7028 checks, test_lattice_seams 700, test_world_fields 1855,
+  test_constants 66 (9649 Gate 04 checks per config, identical
+  counts in Debug and Release - denormal division is
+  IEEE-deterministic on x64 SSE2, no /fp:fast), all 0 failures;
+  every test binary exits 0; repo_ascii green (the repo_ascii
+  ctest entry covers the edited files; explicit byte scan of all
+  four edited files - column.cpp, column.hpp, test_world_rules.cpp,
+  test_lattice_seams.cpp: no BOM, no bytes outside
+  0x09/0x0A/0x0D/0x20-0x7E). state.json and docs/next_step.md
+  verified against the required values - unchanged. data/
+  untouched (read-only gate); no v1 repo file modified;
+  v2_handoff/ and .loop/ untouched; no git commit/push/tag
+  commands run; no image files created.

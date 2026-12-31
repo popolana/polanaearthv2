@@ -1,16 +1,16 @@
 {
     "schema_version": 1,
     "status": "CONTINUE",
-    "current_step_id": "gate03_dem_truth_pipeline",
-    "current_step_title": "Gate 03: DEM truth pipeline",
-    "release_tag": "v0.3.0-gate03",
-    "release_title": "Gate 03: DEM truth pipeline",
+    "current_step_id": "gate04_world_rules",
+    "current_step_title": "Gate 04: world_rules",
+    "release_tag": "v0.4.0-gate04",
+    "release_title": "Gate 04: world_rules",
     "is_prerelease": true,
     "needs_human_checkpoint": false,
     "human_checkpoint_id": "",
     "human_checkpoint_notes": "",
-    "next_step_id": "gate04_world_rules",
-    "next_step_title": "Gate 04: world_rules",
+    "next_step_id": "gate05_world_build",
+    "next_step_title": "Gate 05: world_build + query identity",
     "next_prompt_file": "docs/next_step.md",
     "summary_file": "docs/PROGRESS.md"
 }

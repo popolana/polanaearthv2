@@ -106,7 +106,12 @@ function Invoke-QwenStream {
         [string[]]$ArgList,
         [string]$LogPath
     )
-    $logLines = New-Object System.Collections.Generic.List[string]
+    $logDirParent = [System.IO.Path]::GetDirectoryName($LogPath)
+    if ($logDirParent -and -not (Test-Path $logDirParent)) {
+        New-Item -ItemType Directory -Force -Path $logDirParent | Out-Null
+    }
+    $logWriter = New-Object System.IO.StreamWriter($LogPath, $false, $script:Utf8NoBom)
+    $logWriter.AutoFlush = $true
     $inThinking = $false
     $inText = $false
 
@@ -115,7 +120,7 @@ function Invoke-QwenStream {
     try {
         & qwen @ArgList 2>&1 | ForEach-Object {
             $line = $_.ToString()
-            $logLines.Add($line)
+            $logWriter.WriteLine($line)
             if ($QuietStream) { return }
             $trimmed = $line.Trim()
             if ($trimmed.Length -eq 0) { return }
@@ -215,14 +220,15 @@ function Invoke-QwenStream {
         if ($inThinking -or $inText) {
             Write-Host ""
         }
+        if ($null -ne $logWriter) {
+            $logWriter.Dispose()
+        }
         $ErrorActionPreference = $prevEap
     }
 
-    $fullText = ($logLines -join "`n")
-    Write-Utf8NoBomFile -Path $LogPath -Text ($fullText + "`n")
     return [PSCustomObject]@{
         ExitCode = $code
-        Text     = $fullText
+        Text     = ""
     }
 }
 
