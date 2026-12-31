@@ -301,3 +301,125 @@
   54044 checks, all 0 failures; every test binary exits 0. data/
   untouched (read-only gate); no v1 repo file modified; v2_handoff/
   and .loop/ untouched; no git commands run; no image files created.
+- gate03_dem_truth_pipeline (2026-12-31, tag v0.3.0-gate03): Built
+  the DEM truth pipeline inside data_layer. Deliverables:
+  src/data_layer/{dem_stack,dem_live,dem_sparse,dem_fetch}.{hpp,cpp}
+  (namespace polanaearth::data); CMakeLists extended with the four
+  dem sources in the data_layer library and the three test binaries
+  under the five ctest names pinned in PLAN.md (dem_precedence.ladder,
+  dem_precedence.holes, dem_fetch.fake, dem_fetch.parent_backfill,
+  dem_snapshots.immutable); the twelve Gate 01/02 names unchanged and
+  green. dem_stack: the C3 precedence-ladder resolver over named
+  source columns - kind bands (Live, RawSparse, FrozenOverlay,
+  BaseAtlas), within the Live/RawSparse bands z-descending
+  (finest-first, meters-per-pixel order), frozen-overlay band
+  ascending-name tie-break (resolver design constant, documented),
+  BaseAtlas stable input order; per-sample single-source selection
+  (INV-06: no max(), no inter-zoom feather - the resolved value is
+  the winning source's value verbatim); per-tile nodata (the
+  -32768.0 m sentinel, DATA_FORMATS.md section 4) and coverage-bit-0
+  samples fall through to the next source; explicit per-sample
+  coverage bit; loud-degrade accounting (counted holes,
+  nodata_fallthroughs, uncovered_fallthroughs, per-source winner
+  counts); uncovered samples carry the sentinel height with bit 0,
+  never zero-filled (INV-07); corrupt inputs rejected loudly
+  (EmptySources / NullColumn / InvalidGeometry / NonFiniteHeight /
+  BadCoverageBit / DimensionMismatch, out parameters untouched).
+  DemColumn (immutable grid, row 0 = north per DATA_FORMATS.md
+  section 4), DemNamedColumn, DemSnapshot (private column vector,
+  const accessor, shared_ptr<const> handle) and
+  DemSnapshotPublisher (one snapshot per build/burst: equal inputs
+  see the pointer-equal handle, tiles shared by pointer identity and
+  never copied; any input change publishes a new snapshot; only the
+  most recent input set is cached). The C3 frozen-overlay edge
+  feather is represented as named constants (default 0.05, clamp
+  0-0.25) plus a clamp helper and is never consulted by selection.
+  Pure: no I/O, no threads. dem_live: the live tile set seam -
+  decoded Terrarium columns as immutable shared handles, exposed in
+  highest-covering-zoom-first order (z-descending, (x, y) ascending
+  tie-break), same-key replacement counted, inherited 128-tile
+  resident cap (DATA_FORMATS.md section 4) rejected loudly; the
+  pinned Terrarium RGB decode formula (R*256 + G + B/256 - 32768)
+  as a pure helper; no hysteresis table (Gate 11), no network.
+  dem_sparse: the raw sparse set - strict z{z}_x{x}_y{y}.png name
+  parser (strict full-string match, decimal integers, no leading
+  zeros, zoom in the [1, 30] wire domain, extent-checked;
+  round-trip verified against the cache_caps raw_tile_key_to_name -
+  the single name-form source, reused not forked); wrong-form names
+  and corrupt/null tiles are non-fatal counted holes (INV-07), never
+  fabricated; inherited 512-tile resident cap rejected loudly;
+  finest-first (z-descending) order plus to_ladder_sources.
+  dem_fetch: the single fetch-worker seam with an injected fetcher
+  (IDemFetcher) and a deterministic clock seam (IDemClock); NO
+  network code (the real WinHTTP worker is Gate 11). The pinned Q3
+  contracts are named constants with their source: 5x5 request
+  window, request queue 64 (drops counted), completion queue 64
+  (backpressure, never drop-oldest), 45 s per-tile failure cooldown
+  (boundary: re-enqueue allowed at failed_at + 45000 ms), 250 ms
+  merge/invalidate flush window, 3 tiles/frame decode budget (the
+  last three pinned here per the keep-verbatim rule but consumed by
+  the Gate 11 stream wiring). ONE worker thread (thread_count audit
+  seam 0/1; a second start is refused; stop() joins before returning;
+  the destructor stops); INV-15 bench-inertness proven through the
+  seam state (an unstarted worker is inert no matter what is
+  enqueued: zero threads, zero fetcher calls); pump_all is the
+  deterministic manual-pump test seam (no thread); pending requests
+  survive stop; an in-flight shutdown result is counted loudly
+  (shutdown_discards), never silent. C3 parent-chain backfill:
+  parent_backfill_keys computes the covering chain z-1 .. 8 (finest
+  parent first, Web Mercator shift math, zoom/extent validation),
+  deduped against the resident set; uncovered results are never
+  synthesized (the test asserts no completion for a failed parent
+  plus a ladder cross-check that the uncovered region degrades
+  through coverage bits). Tests: test_dem_precedence (ladder +
+  holes), test_dem_fetch (fake + parent_backfill), test_dem_snapshots
+  (immutable) - 890 + 633 + 50 = 1573 checks per config, identical
+  in Debug and Release, all exit 0; a 10-iteration determinism
+  stress over test_dem_fetch (threaded paths) yielded identical
+  results. Ladder proofs: a shuffled six-source input still resolves
+  in exact C3 order; highest covering zoom wins with the exact value
+  (no feather); nodata fall-through; finest-first (z12 beats z9 where
+  both cover - not max); per-source winner counts sum to the sample
+  count; row 0 = north preserved; two injected holes counted loudly
+  with sentinel heights (never 0). Fetch proofs: the 65th request is
+  dropped and counted; 64 completions at capacity with 5 further
+  requests stall the pump once, then resume after a 10-completion
+  drain; 45 s cooldown boundary (44999 ms rejected, 45000 ms
+  accepted; per-tile; reset on re-failure); INV-15 inertness
+  (0 threads / 0 fetches before start, 1 thread while running,
+  joined after stop, restart allowed); a 50-key threaded run
+  preserves exact request order. Snapshot proofs: tile pointer
+  identity shared never copied (use_count >= 2); five rebuilds
+  pointer-equal; input change and republishing an older input set
+  each publish a new handle; a new equal-content tile object is a
+  new snapshot (identity semantics) while the field-wise comparator
+  (INV-13 discipline, never memcmp) sees the pointer difference; two
+  publishers produce field-wise identical snapshots; the ladder
+  consumes snapshot handles with field-wise identical resolution.
+  Deviations/notes: (1) the C3 "interleaved finest-first among
+  frozen overlay layers" phrasing is resolved per the gate prompt
+  rule 9 into kind bands (the raw sparse band is consulted before
+  the frozen-overlay band, each internally finest-first); documented
+  in dem_stack.hpp. (2) The frozen-overlay edge feather is
+  represented as constants + clamp only; the Gate 03 resolver does
+  not blend (rule 9: never blur the single-source selection test);
+  blending belongs to presentation layers (Gate 12+). (3) The Gate 03
+  sets hold decoded columns handed in by callers; PNG decode is
+  Gate 11 (zero-dependency decoder); the inherited resident caps are
+  enforced by loud rejection and the LRU eviction wiring (cache_caps
+  AccessIndex, 2048-file disk cap) is deferred to Gate 11 - no
+  second policy forked. (4) Live-set labels are
+  "live/z{z}_x{x}_y{y}" (no .png suffix; that is the raw-cache
+  on-disk name form, dem_sparse's domain). (5) The Gate 03 tests are
+  fully synthetic; data/ is neither read nor written; --repo-root is
+  accepted for runner/pattern consistency with the Gate 02 binaries.
+  Test results: cmake -S . -B build -A x64; Debug and Release builds
+  zero warnings (/WX) zero errors; ctest Debug 17/17 and Release
+  17/17 (the five Gate 03 names plus the seven Gate 02 names plus
+  the five Gate 01 names); no-arg runs per config:
+  test_dem_precedence 890 checks, test_dem_fetch 633,
+  test_dem_snapshots 50 (1573 Gate 03 checks per config, identical
+  counts in Debug and Release), test_core_geo 54044, all 0
+  failures; every test binary exits 0. data/ untouched (read-only
+  gate); no v1 repo file modified; v2_handoff/ and .loop/ untouched;
+  no git commands run; no image files created.

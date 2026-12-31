@@ -34,9 +34,13 @@ target_include_directories(core_geo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # ---------------------------------------------------------------------------
 # data_layer: .plc1/.plb1 codecs, manifest, atomic writer, cache caps
-# (Gate 02). Pure file I/O: no GPU, no windowing, no network, no
-# third-party dependency. Links core_geo for the single-source
-# GENERATOR_VERSION constant (core_geo/version.hpp, Q8/Q9).
+# (Gate 02), and the DEM truth pipeline: precedence ladder, live/raw
+# tile sets, fetch-worker seam, immutable snapshots (Gate 03). Gate 02
+# is pure file I/O; Gate 03 adds pure resolution plus the ONE fetch
+# worker seam (the only std::thread in this module, joined before
+# exit). No GPU, no windowing, no network, no third-party dependency.
+# Links core_geo for the single-source GENERATOR_VERSION constant
+# (core_geo/version.hpp, Q8/Q9).
 # ---------------------------------------------------------------------------
 add_library(data_layer STATIC
   src/data_layer/plc1.cpp
@@ -44,6 +48,10 @@ add_library(data_layer STATIC
   src/data_layer/manifest.cpp
   src/data_layer/atomic_file.cpp
   src/data_layer/cache_caps.cpp
+  src/data_layer/dem_stack.cpp
+  src/data_layer/dem_live.cpp
+  src/data_layer/dem_sparse.cpp
+  src/data_layer/dem_fetch.cpp
 )
 target_link_libraries(data_layer PUBLIC core_geo)
 
@@ -98,4 +106,25 @@ if(BUILD_TESTING)
   add_executable(test_cache_caps tests/test_cache_caps.cpp)
   target_link_libraries(test_cache_caps PRIVATE data_layer)
   add_test(NAME cache_caps.order COMMAND test_cache_caps cache_caps.order --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  # -----------------------------------------------------------------------
+  # Gate 03: DEM truth pipeline. ctest names are pinned in docs/PLAN.md
+  # Gate 03; do not invent other names. Suites are fully synthetic (no
+  # real assets are read; data/ is read-only for this gate).
+  # dem_fetch.fake is the ONLY Gate 03 binary allowed to use
+  # std::thread (the dem_fetch worker seam, INV-15).
+  # -----------------------------------------------------------------------
+  add_executable(test_dem_precedence tests/test_dem_precedence.cpp)
+  target_link_libraries(test_dem_precedence PRIVATE data_layer)
+  add_test(NAME dem_precedence.ladder COMMAND test_dem_precedence dem_precedence.ladder --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME dem_precedence.holes COMMAND test_dem_precedence dem_precedence.holes --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  add_executable(test_dem_fetch tests/test_dem_fetch.cpp)
+  target_link_libraries(test_dem_fetch PRIVATE data_layer)
+  add_test(NAME dem_fetch.fake COMMAND test_dem_fetch dem_fetch.fake --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME dem_fetch.parent_backfill COMMAND test_dem_fetch dem_fetch.parent_backfill --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
+
+  add_executable(test_dem_snapshots tests/test_dem_snapshots.cpp)
+  target_link_libraries(test_dem_snapshots PRIVATE data_layer)
+  add_test(NAME dem_snapshots.immutable COMMAND test_dem_snapshots dem_snapshots.immutable --repo-root ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
