@@ -5,10 +5,7 @@ param(
     [ValidateSet("auto-edit", "auto", "yolo")]
     [string]$ApprovalMode = "yolo",
     [int]$MaxSteps = 40,
-    [int]$MaxRetries = 2,
-    [int]$MaxSessionTurns = 45,
-    [string]$MaxWallTime = "25m",
-    [int]$MaxToolCalls = 120,
+    [int]$MaxRetries = 5,
     [string[]]$ExtraReadDirs = @(),
     [switch]$ForceResearch,
     [switch]$SkipAudit,
@@ -420,9 +417,6 @@ function Invoke-ResearchStage {
     $qwenArgs = @(
         "-p", "Read .loop/current_research_prompt.md and write .loop/research_notes.md only.",
         "--approval-mode", $ApprovalMode,
-        "--max-session-turns", "20",
-        "--max-wall-time", "10m",
-        "--max-tool-calls", "60",
         "--output-format", "stream-json",
         "--include-partial-messages"
     )
@@ -576,9 +570,6 @@ function Invoke-AuditStage {
     $qwenArgs = @(
         "-p", "Read .loop/current_audit_prompt.md and write .loop/audit_verdict.json only.",
         "--approval-mode", $ApprovalMode,
-        "--max-session-turns", "25",
-        "--max-wall-time", "12m",
-        "--max-tool-calls", "60",
         "--output-format", "stream-json",
         "--include-partial-messages"
     )
@@ -1101,9 +1092,6 @@ for ($stepNum = 1; $stepNum -le $MaxSteps; $stepNum++) {
         $qwenArgs = @(
             "-p", "Read .loop/current_prompt.md and execute it completely. Obey every rule in the Runner Contract footer.",
             "--approval-mode", $ApprovalMode,
-            "--max-session-turns", $MaxSessionTurns.ToString(),
-            "--max-wall-time", $MaxWallTime,
-            "--max-tool-calls", $MaxToolCalls.ToString(),
             "--output-format", "stream-json",
             "--include-partial-messages"
         )

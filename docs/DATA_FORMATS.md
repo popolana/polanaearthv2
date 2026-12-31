@@ -138,23 +138,63 @@ u32 = 3).
 - Texel invalidation margin (inherited): one DEM texel,
   dlat = mpp / 111319.49079327358, dlon = dlat / cos(lat_mid).
 
-## 5. Cache dir naming and manifest
+## 5. Cache dir naming and manifest (AUTHORITATIVE schema, pinned
+## Gate 02, 2026-12-31)
 
 - Cache dirs are self-describing directories of .plc1/.plb1 files plus
   one manifest.json per dir.
 - manifest.json has NO per-file checksum field. Do not write or expect
   one; file integrity is the .plc1/.plb1 payload checksum (section 2),
-  not the manifest.
-- Observed manifest entry fields (from data/cache/manifest.json and
-  data/cache_earth/manifest.json): lod, tile_x, tile_y, crs, width,
-  height, nodata_cells, provider_version, file_name, lat_min, lat_max,
-  lon_min, lon_max. The top-level schema_version is observed as the
-  STRING "1", not the number 1 - parsers must accept a string.
-- Authoritative schema still unconfirmed this session: [VERIFY-IN-GATE-02].
-  Headers to inspect in the v1 repo (read-only):
-  src/ingest/manifest_registry.hpp and src/cache/cache_index.hpp.
+  not the manifest. Verified: the v1 serializer writes no checksum
+  field, and neither on-disk manifest contains the substring
+  "checksum" (file-only inspection 2026-12-31).
+- Authoritative schema source (read-only v1 repo, inspected 2026-12-31
+  in Gate 02): src/ingest/manifest_registry.hpp (ManifestEntry struct)
+  and src/ingest/manifest_registry.cpp (JSON serializer + parser).
+  src/cache/cache_index.hpp is a SEPARATE artifact: a read-only
+  directory scanner (CacheEntry = TileKey + file_path + provenance +
+  width/height + has_nodata), NOT the manifest schema.
+- Top-level shape (JSON object):
+  - "schema_version": JSON STRING. v1 files carry the string "1"
+    (not the number 1); parsers must accept a string. The v1 reader
+    reads it as a string only and treats it as optional (legacy
+    tolerance); the v2 reader REQUIRES it (accepts a string; a JSON
+    number is tolerated and normalized to its decimal string).
+  - "entries": JSON array of entry objects. Required in v2 files; the
+    v1 reader tolerates its absence as an empty legacy manifest.
+  - No other top-level fields exist in v1 files. v2-written manifests
+    add "generator_version" (JSON string, from core_geo
+    version.hpp kGeneratorVersion, single source Q8/Q9).
+- Entry fields (all required; JSON types and ranges identical to the
+  v1 serializer unless noted):
+  | Field | JSON type | C++ type / range |
+  | lod | number | u8 (0..255) |
+  | tile_x | number | i32 (v2 range-checks; v1 does not) |
+  | tile_y | number | i32 (v2 range-checks; v1 does not) |
+  | crs | number | u16 (0..65535); observed 4326 |
+  | width | number | u32 |
+  | height | number | u32 |
+  | nodata_cells | number | u64 |
+  | provider_version | string | - |
+  | file_name | string | - |
+  | lat_min / lat_max | number | f64 degrees |
+  | lon_min / lon_max | number | f64 degrees |
+- Entry validation (v1-identical rules, enforced by the v2 reader):
+  width != 0, height != 0, file_name non-empty, lat_min <= lat_max,
+  lon_min <= lon_max, lat in [-90, 90], lon in [-180, 180].
+- On-disk cross-check (2026-12-31): data/cache/manifest.json holds ONE
+  entry (tile_l3_x5_y5_c4326.plc1: lod 3, 96x96, provider_version
+  "terrarium-z10", bounds 45.8/45.925/25.86/26.04) and
+  data/cache_earth/manifest.json holds ONE entry (tile_l5_x7_y7_c4326.plc1:
+  lod 5, 112x112, provider_version "terrarium-z3", bounds
+  63.675/84.9/134.925/179.9); both schema_version "1" (string).
+  IMPORTANT: the manifest is NOT an exhaustive directory index -
+  cache_earth holds 64 .plc1 tiles but records one entry. Directory
+  scanning is the cache_index artifact's job, not the manifest's.
 - v2 policy: v1 manifest files are read as-is if parseable; v2-written
-  manifests use schema_version 2 (ARCHITECTURE.md Q8).
+  manifests use schema_version "2" plus generator_version
+  (ARCHITECTURE.md Q8) and are written through the atomic writer
+  (section 6).
 
 ## 6. Cache naming conventions carried into v2
 
@@ -167,13 +207,46 @@ u32 = 3).
   replace-exist (MoveFileExW), bounded retries, target intact on
   failure; readers never see partial files (INV-08).
 
-## 7. [VERIFY-IN-GATE-02] items
+## 7. [VERIFY-IN-GATE-02] items - ALL RESOLVED (Gate 02, 2026-12-31)
 
-- Exact manifest.json field names, types, and top-level shape: inspect
-  src/ingest/manifest_registry.hpp, src/cache/cache_index.hpp
-  (read-only), then pin in this file. The observed field list in
-  section 5 is a sample, not the contract.
-- Confirm the 64 cache_earth tiles decode at 112x112 with the .plc1
-  schema above (golden round-trip test in Gate 02 against real files).
-- Confirm .plb1 row-0-south layout against
-  data/cache/biome_grid_l3_c4326.plb1 on disk.
+The section is kept per the Gate 02 contract; each item is annotated
+with its verified outcome and date.
+
+- (a) RESOLVED 2026-12-31: manifest.json exact schema pinned in
+  section 5 (AUTHORITATIVE). Source: v1 src/ingest/manifest_registry.hpp
+  (ManifestEntry field list/types) and src/ingest/manifest_registry.cpp
+  (JSON serializer/parser, read-only), cross-checked against
+  data/cache/manifest.json and data/cache_earth/manifest.json on disk.
+  src/cache/cache_index.hpp turned out to be a directory scanner, NOT
+  the manifest schema (noted in section 5). The v1 reader's legacy
+  tolerances (optional schema_version, absent entries array, no
+  tile_x/tile_y range check) are documented; the v2 parser is the
+  strict superset described in section 5.
+- (b) RESOLVED 2026-12-31: all 64 data/cache_earth .plc1 tiles decode
+  at 112x112 under the section 2 schema. Proven by ctest plc1.golden
+  (green in Debug AND Release, Gate 02): every tile is exactly 62745
+  bytes = 24 + 112*112*5 + 1; magic on disk 31 43 4C 50 AND u32 value
+  0x504C4331; version u16 = 1; checksum u64 over the payload block
+  only recomputes equal on all 64; payload provenance byte synced with
+  header byte 14; byte-15 struct padding observed 0 on all 64 tiles
+  (observed only, never validated). The never-hardcode-dimensions
+  probe also passes: the data/cache l3 tile decodes at 96x96.
+- (c) RESOLVED 2026-12-31: .plb1 row-0-south layout confirmed against
+  data/cache/biome_grid_l3_c4326.plb1 by ctest plb1.layout (green in
+  Debug AND Release): file is 1048632 bytes = 56 + 1024*1024; first 12
+  bytes 50 4c 42 31 | 01 00 00 00 | 03 00 00 00 (magic u32 0x31424C50,
+  version 1, lod 3); crs_tag 4326; bounds lat 45.175..45.925, lon
+  24.96..26.04 with sane ordering; lod/crs consistent with the
+  data/cache manifest entry; payload is a valid biome class map with
+  the observed class set exactly {Water, Forest, Grassland, BareRock,
+  WetlandMoss} = {1, 2, 4, 5, 7} (re-scanned 2026-12-31, matches).
+  Orientation authority: the v1 serializer
+  src/biome/biome_mask.hpp:42-43 pins row 0 = south edge (lat_min),
+  column 0 = west edge (lon_min); the v2 reader/writer pair implements
+  exactly that index mapping, proven by the plb1.roundtrip synthetic
+  orientation test (row 0 Water / final row SnowIce survive the
+  round-trip). The real grid carries NO assertable north-south
+  asymmetric feature (re-scanned 2026-12-31: classes spread across row
+  bands; row 0 and row 1023 both mix classes), so no geographic
+  orientation is fabricated against it - the structural layout asserts
+  plus the format contract are the confirmed evidence.

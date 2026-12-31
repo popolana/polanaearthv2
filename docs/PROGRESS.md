@@ -200,3 +200,104 @@
   additions). state.json verified against every required field and
   left unchanged. v2_handoff/ and .loop/ untouched; no git commands
   run; no image files created.
+- gate02_data_layer_codecs (2026-12-31, tag v0.2.0-gate02): Built the
+  data_layer module. Deliverables:
+  src/data_layer/{plc1,plb1,manifest,atomic_file,cache_caps}.{hpp,cpp}
+  (namespace polanaearth::data, links core_geo for the single-source
+  kGeneratorVersion); CMakeLists extended with the data_layer library
+  and the five Gate 02 test binaries under the seven ctest names
+  pinned in PLAN.md (plc1.golden, plc1.roundtrip, plb1.roundtrip,
+  plb1.layout, manifest.parse, atomic_io.torn, cache_caps.order); the
+  five Gate 01 names unchanged and green.
+  Codec content: .plc1 reader+writer, 24-byte header, magic compared
+  as the u32 VALUE 0x504C4331 (on-disk bytes 31 43 4C 50; never
+  byte-compared against the ASCII string "PLC1"), version u16 1,
+  f32 nodata, provenance u8, byte-15 padding written 0 and never
+  validated, FNV-1a 64 checksum over the payload block only
+  (constants re-verified identical to v1 tile_cache.cpp
+  checksum_payload), payload heights f32 row-major row 0 first then
+  material u8s then the canonical provenance byte, file size
+  24 + px*5 + 1, width/height read from the header and never
+  hardcoded; validation order magic, version, provenance validity,
+  exact size, checksum; errors BadMagic / VersionMismatch /
+  ChecksumMismatch / InvalidGeometry / IoError, outputs untouched on
+  rejection. .plb1 reader+writer, 56-byte header, magic u32
+  0x31424C50 whose on-disk bytes 50 4C 42 31 DO spell "PLB1" (the
+  opposite of the .plc1 asymmetry), row-0-SOUTH payload per v1
+  biome_mask.hpp:42-43 (re-verified in the v1 source this pass);
+  named design constant kPlb1MaxDimension 65536 rejects huge/corrupt
+  dimensions before pixel arithmetic (a rejection bound, not a
+  format fact). manifest: self-contained minimal JSON parser (zero
+  dependencies), v1-identical field types and ranges, schema_version
+  accepted as a string (a JSON number is tolerated and normalized),
+  v2 writer emits schema_version "2" + generator_version from core_geo
+  version.hpp (single source, Q8/Q9) and never a checksum field;
+  malformed JSON or missing/mistyped required fields reject loudly
+  (CorruptJson / MissingField / InvalidEntry). atomic_file: the ONE
+  v2 write path - .tmp sibling + single-step MoveFileExW
+  (MOVEFILE_REPLACE_EXISTING) with bounded retries (default budget 5,
+  named), target intact on failure, no tmp left behind; test-only
+  injection seams for failure injection and retry exercise.
+  cache_caps: kRawTerrariumDiskCapFiles 2048 (C3), kProtectedZoomMax
+  5, sidecar-style AccessIndex (monotonic sequences, no clocks, no
+  mtimes), documented equal-age tie-break (ascending lexicographic
+  on-disk name), protected classes (zoom <= 5 and active-window
+  tiles) never evicted, INV-18 file-only recursive scan plus the
+  cap-comparison helper (directory entries never counted).
+  Section 7 resolutions (all three resolved 2026-12-31 and pinned in
+  DATA_FORMATS.md; the section is kept and each item annotated):
+  (a) manifest.json authoritative schema pinned in section 5 from v1
+  src/ingest/manifest_registry.hpp (ManifestEntry fields/types) plus
+  manifest_registry.cpp (the actual JSON serializer/parser - the .hpp
+  alone shows the struct, not the on-disk shape), cross-checked
+  against data/cache/manifest.json and data/cache_earth/manifest.json
+  on disk; cache_index.hpp is a read-only directory scanner, NOT the
+  manifest schema (noted in section 5); v1 legacy tolerances
+  (optional schema_version, absent entries array, no tile_x/tile_y
+  range check) documented; the v2 parser is the strict superset.
+  (b) all 64 data/cache_earth .plc1 tiles decode at 112x112
+  (plc1.golden, green both configs): every tile exactly 62745 bytes,
+  magic bytes 31 43 4C 50 AND u32 0x504C4331, version 1, payload-only
+  checksum recomputes equal on all 64, payload provenance byte at
+  the canonical position 24 + px*5 synced with header byte 14,
+  padding byte observed 0 on all 64 (observed only); the never-
+  hardcode probe passes too (data/cache l3 tile decodes at 96x96).
+  (c) .plb1 row-0-south confirmed against
+  data/cache/biome_grid_l3_c4326.plb1 (plb1.layout, green both
+  configs): 1048632 bytes = 56 + 1024*1024, first 12 bytes
+  50 4c 42 31 | 01 00 00 00 | 03 00 00 00, bounds 45.175..45.925 /
+  24.96..26.04 with sane ordering, lod/crs consistent with the
+  data/cache manifest entry, payload class set exactly
+  {Water, Forest, Grassland, BareRock, WetlandMoss} = {1, 2, 4, 5, 7}
+  (re-scanned 2026-12-31). Orientation authority: the v1 serializer
+  citation plus the plb1.roundtrip synthetic orientation test (row 0
+  Water / final row SnowIce survive the round-trip); the real grid
+  carries no assertable north-south asymmetric feature (row 0 and
+  row 1023 both mix classes), so no geographic orientation is
+  fabricated against it.
+  Deviations/notes: (1) resumed pass - the src/data_layer and tests
+  trees were produced by an interrupted earlier attempt of this gate;
+  this pass re-verified every v1 citation against the read-only v1
+  repo, pinned DATA_FORMATS.md sections 5/7 from on-disk evidence,
+  and re-ran the full acceptance. No code content changed in this
+  pass. (2) atomic_io.torn counts reader open-failures during
+  replace windows (expected under Windows sharing rules) but only
+  torn reads and write failures are failures: INV-08 requires every
+  SUCCESSFUL read to be complete and checksum-valid; the reader's
+  1 ms pause and the contention-phase 32-attempt retry budget are
+  named design constants with the sharing-violation fact documented
+  in the test file. (3) observed, not fixed: docs/ARCHITECTURE.md
+  uses INV-18 in two senses (traced telemetry at lines 48/401,
+  disk-scan counting at line 252); this gate follows the prompt and
+  DATA_FORMATS.md sense (file-only counting). The locked
+  architecture doc is not a Gate 02 deliverable; flagged for a
+  future docs pass.
+  Test results: cmake -S . -B build -A x64; Debug and Release builds
+  zero warnings (/WX) zero errors; ctest Debug 12/12 and Release
+  12/12 (all seven Gate 02 names plus all five Gate 01 names); no-arg
+  runs per config: test_plc1 792 checks, test_plb1 73, test_manifest
+  100, test_atomic_io 16, test_cache_caps 39 (1020 Gate 02 checks
+  per config, identical counts in Debug and Release), test_core_geo
+  54044 checks, all 0 failures; every test binary exits 0. data/
+  untouched (read-only gate); no v1 repo file modified; v2_handoff/
+  and .loop/ untouched; no git commands run; no image files created.
